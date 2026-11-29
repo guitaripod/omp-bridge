@@ -664,31 +664,31 @@ actor OmpSession {
     }
 
     /// Pins the engine to `target` (`provider/modelId`, or a bare id resolved against the live
-    /// catalog) and says whether the engine accepted it, so a caller can refuse to spend a turn
-    /// on whatever default the pin would have silently fallen through to.
+    /// catalog by `ModelPin`) and answers the model the engine now runs in `provider/id` form, or
+    /// nothing when it has no such model, so a caller can refuse to spend a turn on whatever
+    /// default the pin would have silently fallen through to.
     @discardableResult
-    private func applyModelOn(_ proc: OmpProcess, _ target: String) async -> Bool {
-        let parts = target.split(separator: "/", maxSplits: 1).map(String.init)
-        if parts.count == 2 {
-            let response = await proc.request(
-                "set_model", fields: ["provider": parts[0], "modelId": parts[1]])
-            if response.success { return true }
+    private func applyModelOn(_ proc: OmpProcess, _ target: String) async -> String? {
+        if let named = ModelPin.Offer(qualified: target), await set(named, on: proc) {
+            return named.qualified
         }
         guard let models = await proc.request("get_available_models", timeout: 120).data,
             let list = models["models"]?.arrayValue
-        else { return false }
-        let wanted = parts.count == 2 ? parts[1] : target
-        for entry in list {
-            guard entry["id"]?.stringValue == wanted || entry["name"]?.stringValue == wanted,
-                parts.count != 2 || entry["provider"]?.stringValue == parts[0],
-                let provider = entry["provider"]?.stringValue,
-                let modelID = entry["id"]?.stringValue
-            else { continue }
-            let response = await proc.request(
-                "set_model", fields: ["provider": provider, "modelId": modelID])
-            return response.success
+        else { return nil }
+        let offers = list.compactMap { entry -> ModelPin.Offer? in
+            guard let provider = entry["provider"]?.stringValue, let id = entry["id"]?.stringValue
+            else { return nil }
+            return ModelPin.Offer(provider: provider, id: id, name: entry["name"]?.stringValue)
         }
-        return false
+        guard let chosen = ModelPin.choose(target, among: offers, current: model),
+            await set(chosen, on: proc)
+        else { return nil }
+        return chosen.qualified
+    }
+
+    private func set(_ offer: ModelPin.Offer, on proc: OmpProcess) async -> Bool {
+        await proc.request("set_model", fields: ["provider": offer.provider, "modelId": offer.id])
+            .success
     }
 
     func shutdown() async {
@@ -778,13 +778,13 @@ actor OmpSession {
                         "set_thinking_level", fields: ["level": wantEffort])
                 }
             }
-            if let wantModel, wantModel != model, !wantModel.isEmpty {
+            if let wantModel, !ModelPin.isHeld(wantModel, by: model) {
                 let proc = try await ensureProcess()
-                guard await applyModelOn(proc, wantModel) else {
+                guard let pinned = await applyModelOn(proc, wantModel) else {
                     throw BridgeError.badRequest(
                         "This machine's oh-my-pi has no model called \(wantModel)")
                 }
-                model = wantModel
+                model = pinned
             }
             await echo(shown ?? text, files: files)
             try await startTurn(prompt: promptText, display: shown ?? text)
@@ -1218,10 +1218,10 @@ actor OmpSession {
                 let proc = try await ensureProcess()
                 _ = await proc.request("set_thinking_level", fields: ["level": wantEffort])
             }
-            if let wantModel = held.item.model, wantModel != model, !wantModel.isEmpty {
+            if let wantModel = held.item.model, !ModelPin.isHeld(wantModel, by: model) {
                 let proc = try await ensureProcess()
-                if await applyModelOn(proc, wantModel) {
-                    model = wantModel
+                if let pinned = await applyModelOn(proc, wantModel) {
+                    model = pinned
                 } else {
                     await publish(
                         .error("This machine's oh-my-pi has no model called \(wantModel); staying on \(model)"))

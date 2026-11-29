@@ -4,6 +4,10 @@ Each release in a line or two per change, written for the person deciding whethe
 Tailscode app reads this file from the project's head, so what it shows as new is exactly what is
 listed here above the version a machine is running.
 
+## 0.22.1 — 2026-11-29
+
+- A conversation stays on the provider it is on. The app names a model by its id alone, and the bridge looked that id up afresh on every message and took the first provider listing it, so once a second provider offered the same model (Grok through an xAI sign-in and through OpenCode Go) a conversation moved onto the other account's plan without anyone choosing it. An id that is the model in hand now changes nothing, an id for another model stays with the provider in use when that provider has it, and a provider named with the id is taken at its word.
+
 ## 0.22.0 — 2026-11-27
 
 - A WebM, a Matroska or an Ogg an agent names now plays on an iPhone, an iPad and a Mac: asked for a copy Apple's players read, the bridge converts the file once with ffmpeg (H.264 and AAC, or AAC for a song) and keeps the copy for a week; without ffmpeg it says so and the app says the file cannot play there.
