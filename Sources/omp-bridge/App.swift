@@ -555,13 +555,16 @@ actor App {
         await hub.runHeartbeats()
     }
 
-    private var cachedModels: (fetchedAt: Date, models: [JSONValue])?
+    private var cachedModels: (fetchedAt: Date, catalogStamp: Date?, models: [JSONValue])?
     private var failedModelsAt: Date?
     private var modelFetchTask: Task<[JSONValue], Never>?
     private var modelScratchProcess: OmpProcess?
+    private var modelScratchCatalogStamp: Date?
 
     func modelCatalog() async -> [JSONValue] {
-        if let cached = cachedModels, Date().timeIntervalSince(cached.fetchedAt) < 300 {
+        if let cached = cachedModels, Date().timeIntervalSince(cached.fetchedAt) < 300,
+            !CatalogFreshness.isStale(seen: cached.catalogStamp, current: CatalogFreshness.changedAt())
+        {
             return cached.models
         }
         if let failedAt = failedModelsAt, Date().timeIntervalSince(failedAt) < 60 {
@@ -576,11 +579,13 @@ actor App {
     }
 
     private func fetchModelCatalog() async -> [JSONValue] {
+        await retireScratchOnStaleCatalog()
         let process: OmpProcess
         if let existing = await modelScratchRunning() {
             process = existing
         } else {
             let created = OmpProcess(ompBin: config.ompBin, directory: config.workdir) { _ in }
+            let catalogStamp = CatalogFreshness.changedAt()
             do {
                 try await created.start()
             } catch {
@@ -588,8 +593,9 @@ actor App {
                 failedModelsAt = Date()
                 return []
             }
-            process = await adoptScratch(created)
+            process = await adoptScratch(created, catalogStamp: catalogStamp)
         }
+        let listedStamp = modelScratchCatalogStamp
         let response = await process.request("get_available_models", timeout: 120)
         guard response.success, let list = response.data?["models"]?.arrayValue else {
             FileHandle.standardError.write(Data("models: request failed: \(response.error ?? "unknown")\n".utf8))
@@ -623,7 +629,7 @@ actor App {
             return .object(model)
         }
         failedModelsAt = nil
-        cachedModels = (Date(), models)
+        cachedModels = (Date(), listedStamp, models)
         return models
     }
     private var cachedCommands: [String: (fetchedAt: Date, commands: [AgentCommandDTO])] = [:]
@@ -661,6 +667,7 @@ actor App {
             process = existing
         } else {
             let created = OmpProcess(ompBin: config.ompBin, directory: directory) { _ in }
+            let catalogStamp = CatalogFreshness.changedAt()
             do {
                 try await created.start()
             } catch {
@@ -668,7 +675,7 @@ actor App {
                     Data("commands: scratch start failed: \(error)\n".utf8))
                 return cachedCommands[directory]?.commands ?? []
             }
-            process = owned ? created : await adoptScratch(created)
+            process = owned ? created : await adoptScratch(created, catalogStamp: catalogStamp)
         }
         let response = await process.request("get_available_commands", timeout: 60)
         if owned { await process.stop() }
@@ -689,13 +696,25 @@ actor App {
     /// The scratch engine the machine keeps, given one just started for it: the catalog of models
     /// and the catalog of commands start one independently, and whichever lands second while the
     /// other's start was awaited stops its own rather than leaving an engine nobody holds.
-    private func adoptScratch(_ created: OmpProcess) async -> OmpProcess {
+    private func adoptScratch(_ created: OmpProcess, catalogStamp: Date?) async -> OmpProcess {
         if let existing = await modelScratchRunning() {
             await created.stop()
             return existing
         }
         modelScratchProcess = created
+        modelScratchCatalogStamp = catalogStamp
         return created
+    }
+
+    /// The catalog helper read `models.yml` when it started, so a helper older than the file
+    /// would list the old catalog for as long as it lives; it is let go and the next listing
+    /// stands up a fresh one.
+    private func retireScratchOnStaleCatalog() async {
+        guard let scratch = modelScratchProcess,
+            CatalogFreshness.isStale(seen: modelScratchCatalogStamp, current: CatalogFreshness.changedAt())
+        else { return }
+        modelScratchProcess = nil
+        await scratch.stop()
     }
 
     private func modelScratchRunning() async -> OmpProcess? {

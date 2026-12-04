@@ -4,6 +4,10 @@ Each release in a line or two per change, written for the person deciding whethe
 Tailscode app reads this file from the project's head, so what it shows as new is exactly what is
 listed here above the version a machine is running.
 
+## 0.22.2 — 2026-12-04
+
+- A change to this machine's model list reaches the chats already open. oh-my-pi reads `models.yml` once, when a chat's engine starts, so an open chat kept sending what the old list said: after Qwen4 Instant's reasoning was switched off it went on asking for effort `medium`, which its template refuses, and every message failed with a 500 until the bridge restarted. A chat whose engine read an older `models.yml` now gets a fresh engine when its next message or compaction starts, unless it is busy: a turn, a question, sub-agents or background work keep the engine they have. The model list the app shows follows the file the same way.
+
 ## 0.22.1 — 2026-11-29
 
 - A conversation stays on the provider it is on. The app names a model by its id alone, and the bridge looked that id up afresh on every message and took the first provider listing it, so once a second provider offered the same model (Grok through an xAI sign-in and through OpenCode Go) a conversation moved onto the other account's plan without anyone choosing it. An id that is the model in hand now changes nothing, an id for another model stays with the provider in use when that provider has it, and a provider named with the id is taken at its word.

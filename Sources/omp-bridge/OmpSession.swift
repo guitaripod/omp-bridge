@@ -77,6 +77,7 @@ actor OmpSession {
     /// the next turn's, which can be written before this turn's ending has finished publishing.
     private var journalTurnID: String?
     private var engineStartedAt = Date.distantPast
+    private var engineCatalogStamp: Date?
     /// The messages people queued behind the running turn, in arrival order. Held here rather
     /// than on each device so every client of the conversation sees and can change the same
     /// queue; a file in the state directory keeps it across a restart.
@@ -642,8 +643,10 @@ actor OmpSession {
         ) { [weak self] frame in
             await self?.handleOmpEvent(frame)
         }
+        let catalogStamp = CatalogFreshness.changedAt()
         try await proc.start()
         process = proc
+        engineCatalogStamp = catalogStamp
         engineStartedAt = Date()
         if let file = ompSessionFile {
             _ = await proc.request("switch_session", fields: ["sessionPath": file], timeout: 60)
@@ -720,6 +723,24 @@ actor OmpSession {
         process = nil
         await engine.stop()
         return true
+    }
+
+    /// Lets an idle engine go when `models.yml` changed since it launched, so the turn about to
+    /// start runs on a fresh engine that sends what the catalog says now; the fresh one resumes
+    /// the transcript and gets the conversation's model and effort back in `ensureProcess`. Work
+    /// in flight keeps the engine it has: a turn, a compaction, a question, sub-agents, a session
+    /// driven from a terminal, or async work the engine still holds.
+    private func retireEngineOnStaleCatalog() async {
+        guard let engine = process,
+            CatalogFreshness.isStale(seen: engineCatalogStamp, current: CatalogFreshness.changedAt()),
+            !running, !compacting, pendingUI == nil, !externallyLive, activeAgentCount == 0
+        else { return }
+        let state = await engine.request("get_state", timeout: 10)
+        guard state.success, state.data?["hasPendingAsyncWork"]?.boolValue != true,
+            state.data?["isStreaming"]?.boolValue != true, process === engine, !running, !compacting
+        else { return }
+        process = nil
+        await engine.stop()
     }
 
     // MARK: sending
@@ -881,6 +902,7 @@ actor OmpSession {
     }
 
     private func startTurn(prompt: String, display: String) async throws {
+        await retireEngineOnStaleCatalog()
         let proc = try await ensureProcess()
         running = true
         starting = false
@@ -1107,6 +1129,7 @@ actor OmpSession {
         guard !running else {
             throw BridgeError.conflict("A turn is running")
         }
+        await retireEngineOnStaleCatalog()
         let proc = try await ensureProcess()
         compacting = true
         starting = false
