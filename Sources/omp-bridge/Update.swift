@@ -1,7 +1,7 @@
 import Foundation
 
 enum OmpVersion {
-    static let fallback = "0.22.2"
+    static let fallback = "0.22.3"
 
     static func isVersionRequest(_ arguments: [String]) -> Bool {
         arguments.dropFirst().first.map { $0 == "--version" || $0 == "version" } ?? false
@@ -24,6 +24,15 @@ enum OmpVersion {
                 .trimmedOrNil()
         else { return fallback }
         return described
+    }
+
+    /// Whether the checkout holds commits the running program was not built from: work committed
+    /// straight into the checkout leaves nothing to pull, so the project alone never offered it and
+    /// the bridge ran the old build until someone rebuilt by hand. Short hashes of unequal length
+    /// name the same commit when one starts with the other.
+    static func builtBehind(stamped: String?, checkout: String?) -> Bool {
+        guard let stamped, let checkout, !stamped.isEmpty, !checkout.isEmpty else { return false }
+        return !(stamped.hasPrefix(checkout) || checkout.hasPrefix(stamped))
     }
 
     static func commit(source: String?) -> String? {
@@ -567,7 +576,9 @@ actor UpdateService {
         status.release = remote.release
         status.behind = remote.behind
         status.ahead = remote.ahead
-        status.updateAvailable = remote.behind > 0
+        status.updateAvailable =
+            remote.behind > 0
+            || OmpVersion.builtBehind(stamped: hooks.stamp()?.commit, checkout: status.commit)
         status.remote = RemoteCheck(
             checked: true, ok: remote.fetchFailed == nil, at: remote.at,
             error: remote.fetchFailed, ref: remote.ref)

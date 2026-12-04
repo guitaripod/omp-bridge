@@ -4,6 +4,10 @@ Each release in a line or two per change, written for the person deciding whethe
 Tailscode app reads this file from the project's head, so what it shows as new is exactly what is
 listed here above the version a machine is running.
 
+## 0.22.3 — 2026-12-04
+
+- Work committed straight into the bridge's own checkout is offered as an update. The bridge only compared its checkout with the project, so a commit made on this machine left nothing to pull, and the old build kept running until someone rebuilt it by hand. A build older than the checkout now counts as an update, and automatic updates install it.
+
 ## 0.22.2 — 2026-12-04
 
 - A change to this machine's model list reaches the chats already open. oh-my-pi reads `models.yml` once, when a chat's engine starts, so an open chat kept sending what the old list said: after Qwen4 Instant's reasoning was switched off it went on asking for effort `medium`, which its template refuses, and every message failed with a 500 until the bridge restarted. A chat whose engine read an older `models.yml` now gets a fresh engine when its next message or compaction starts, unless it is busy: a turn, a question, sub-agents or background work keep the engine they have. The model list the app shows follows the file the same way.
