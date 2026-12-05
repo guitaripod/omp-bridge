@@ -1,5 +1,17 @@
 # omp-bridge
 
+**Retired.** Oh My Pi now runs through [tailscode-server](https://github.com/guitaripod/tailscode-server),
+the one server that hosts Claude Code, opencode and Oh My Pi on a machine. I no longer develop or
+update omp-bridge, and Tailscode no longer talks to it. Install the one server on the machine with
+your code:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/guitaripod/tailscode-server/master/install.sh | bash
+```
+
+A machine that still runs omp-bridge needs nothing done by hand: Tailscode moves its chats, pins and
+drafts to the one server and turns this service off. What follows describes omp-bridge as it was.
+
 A bridge that puts an [oh-my-pi](https://github.com/can1357/oh-my-pi) (omp) coding agent on a
 tailnet, so remote clients can drive it like any other agent server. Sibling to
 `claude-bridge`: same wire protocol, same self-update contract, different engine underneath.
