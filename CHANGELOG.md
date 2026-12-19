@@ -4,6 +4,10 @@ Each release in a line or two per change, written for the person deciding whethe
 Tailscode app reads this file from the project's head, so what it shows as new is exactly what is
 listed here above the version a machine is running.
 
+## 0.22.4 — 2026-12-20
+
+- A build no longer leaves the bridge's checkout dirty. The toolchain rewrote the pinned dependency versions on every build, and a dirty checkout held off automatic updates, so the bridge stopped updating itself after its first rebuild. The versions it resolves are now the ones pinned.
+
 ## 0.22.3 — 2026-12-04
 
 - Work committed straight into the bridge's own checkout is offered as an update. The bridge only compared its checkout with the project, so a commit made on this machine left nothing to pull, and the old build kept running until someone rebuilt it by hand. A build older than the checkout now counts as an update, and automatic updates install it.
